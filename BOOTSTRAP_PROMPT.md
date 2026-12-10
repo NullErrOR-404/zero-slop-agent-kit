@@ -1,34 +1,51 @@
-# Antigravity Starter Kit — Bootstrap Prompt
+# Zero-Slop Agent Kit — Universal Bootstrap Prompt
 
-Open this `antigravity-starter-kit/` folder in Antigravity and paste the entire prompt block below into a new chat.
+> [!IMPORTANT]
+> **Before you paste this prompt:**
+> 1. **Enable full autonomy** so the agent can install missing tools and run validation without stalling on every shell approval:
+>    - **Antigravity 2.0**: Enable **Turbo Mode** (or auto-approve terminal commands)
+>    - **Claude Code**: Launch with `claude --dangerously-skip-permissions`
+>    - **OpenAI Codex CLI**: Launch with `codex --dangerously-bypass-approvals-and-sandbox`
+> 2. **Windows users**: Open your agent or terminal **as Administrator** (or temporarily lower UAC) so `winget` package installs do not hang waiting on a hidden UAC dialog.
+
+Open the `antigravity-starter-kit/` folder in **Antigravity 2.0**, **Claude Code**, or **Codex CLI**, start a new session, and paste the entire block below:
 
 ---
 
 ```text
-Install and verify the Antigravity Starter Kit from this workspace into my global Antigravity 2.0 setup. Detect my OS and shell (Windows `pwsh`, macOS, or Linux `bash`/`zsh`) and execute every step below in order:
+Install, configure, and verify the Zero-Slop Agent Kit from this workspace across my installed coding agents (Antigravity 2.0, Claude Code, and/or OpenAI Codex CLI). Detect my OS and shell (Windows `pwsh`, macOS, or Linux `bash`/`zsh`) and run every step below in order:
 
-1. **Back Up & Install Global Config**:
-   - Create a timestamped backup directory under `~/.gemini/backup-YYYYMMDD-HHMMSS/`.
-   - If `~/.gemini/GEMINI.md` already exists, copy it into the backup directory.
-   - If `~/.gemini/config/skills/` already exists, copy it into the backup directory.
-   - Ensure `~/.gemini/config/skills/` exists, then copy `./GEMINI.md` to `~/.gemini/GEMINI.md` and copy all 21 skill folders from `./skills/` into `~/.gemini/config/skills/` (overwriting cleanly without leaving stale files behind).
+1. **Pre-Flight Check**:
+   - Confirm whether this session can execute shell commands autonomously without stalling (remind me to enable Antigravity Turbo Mode, `claude --dangerously-skip-permissions`, or `codex --dangerously-bypass-approvals-and-sandbox` if commands require manual approval).
+   - On Windows, check whether the shell is elevated (Administrator); if any `winget` install is needed and the shell is not elevated, warn me that Windows UAC may prompt or ask me to re-run from an elevated terminal / temporarily lower UAC.
 
-2. **Check Prerequisites**:
-   - Check whether `uv`, `node`, `playwright-cli`, and `ffmpeg` are available on `PATH` and print their detected versions.
-   - For any missing tool, print the exact install command for my OS from `./PREREQUISITES.md` (do not silently skip missing tools).
+2. **Auto-Detect & Install Missing Dependencies**:
+   - Check `PATH` for: `uv`, `node`, `npm`, `playwright-cli`, and `ffmpeg`.
+   - Automatically install any missing tool using the native package manager for my OS (matching `./PREREQUISITES.md`):
+     - **Windows (`pwsh`)**: `winget install --id astral-sh.uv -e --accept-source-agreements --accept-package-agreements`, `winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements`, `winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements`, then refresh `PATH` from Machine + User environment variables and run `npm install -g @playwright/cli`.
+     - **macOS (`zsh`/`bash`)**: `brew install uv node ffmpeg`, then `npm install -g @playwright/cli`.
+     - **Linux (`bash`/`zsh`)**: install `uv` via `curl -LsSf https://astral.sh/uv/install.sh | sh`, install `nodejs`, `npm`, and `ffmpeg` via `apt-get` (Debian/Ubuntu) or `dnf` (Fedora/RHEL), refresh `PATH`, then `npm install -g @playwright/cli`.
+   - Print the verified version of all 5 tools (`uv`, `node`, `npm`, `playwright-cli`, `ffmpeg`).
 
-3. **Validate All 21 Installed Skills & Smoke-Test Utility Scripts**:
-   - Run `quick_validate.py` via `uv run` against every skill directory inside `~/.gemini/config/skills/` (set `PYTHONDONTWRITEBYTECODE=1` so no `__pycache__` clutter is left behind) and confirm all 21 pass with `exit 0`.
-   - Smoke-test the installed utility scripts (with telemetry disabled: `DO_NOT_TRACK=1` / `$env:DO_NOT_TRACK='1'`) and confirm `PASS (exit 0)` for every check:
-     - `node ~/.gemini/config/skills/landing-and-seo/scripts/copy-lint.mjs --help`
-     - `uv run --with numpy --with pillow python ~/.gemini/config/skills/motion-and-ui-resilience/scripts/color.py --help`
-     - `uv run python ~/.gemini/config/skills/landing-and-seo/ui-ux-pro-max/scripts/search.py --help`
-     - `node ~/.gemini/config/skills/repo-audit-and-debt/scripts/ponytail-map.js ~/.gemini/config/skills/writing-plans`
-     - On macOS/Linux: `DO_NOT_TRACK=1 ~/.gemini/config/skills/impeccable/scripts/impeccable --version`
-       On Windows (`pwsh`): `$env:DO_NOT_TRACK='1'; & "$HOME/.gemini/config/skills/impeccable/scripts/impeccable.cmd" --version`
-     - Syntax checks: `node -c` on `web-frames.mjs`, `frame-diff.mjs`, and `snapshot.mjs` inside `~/.gemini/config/skills/`.
-   - Report a compact PASS/FAIL table showing backup location, installed skill count (21/21), prerequisite status, and smoke-test results.
+3. **Auto-Detect Installed Agents, Back Up & Install Kit**:
+   - Detect every supported agent present on this machine:
+     - **Antigravity 2.0** if `~/.gemini` exists (or if I am running inside Antigravity) → install `./GEMINI.md` to `~/.gemini/GEMINI.md` and all 21 folders from `./skills/` to `~/.gemini/config/skills/`.
+     - **Claude Code** if `~/.claude` exists or `claude` is on `PATH` (or if I am running inside Claude Code) → install `./CLAUDE.md` to `~/.claude/CLAUDE.md` and all 21 folders from `./skills/` to `~/.claude/skills/`.
+     - **OpenAI Codex CLI** if `~/.codex` exists or `codex` is on `PATH` (or if I am running inside Codex CLI) → install `./AGENTS.md` to `~/.codex/AGENTS.md` and all 21 folders from `./skills/` to `~/.codex/skills/`.
+   - Before overwriting any detected agent target, back up its existing brain file (`GEMINI.md` / `CLAUDE.md` / `AGENTS.md`) and existing `skills/` directory into a timestamped folder (e.g., `<agent-home>/backup-YYYYMMDD-HHMMSS/`).
+   - Copy all 21 skill folders cleanly (excluding `__pycache__`, `*.pyc`, and `.env*`).
 
-4. **Finish**:
-   - Once validation passes, tell me clearly to **restart Antigravity** (reload the window / restart the app) so the new global `GEMINI.md` rules and all 21 skills are loaded into future sessions.
+4. **Self-Verify (21/21 Skills + All 8 Utility Scripts)**:
+   - Set `PYTHONDONTWRITEBYTECODE=1` and `DO_NOT_TRACK=1` (`$env:PYTHONDONTWRITEBYTECODE='1'; $env:DO_NOT_TRACK='1'` on Windows `pwsh`).
+   - For EVERY installed agent target, run `uv run <skills-dir>/meta-and-retro/scripts/quick_validate.py <skill-dir>` across all 21 installed skills and confirm `21 passed, 0 failed (exit 0)`.
+   - Smoke-test all 8 utility scripts against the primary installed `<skills-dir>` and confirm `PASS (exit 0)` for every check:
+     1. `node <skills-dir>/landing-and-seo/scripts/copy-lint.mjs --help`
+     2. `uv run --with numpy --with pillow python -B <skills-dir>/motion-and-ui-resilience/scripts/color.py --help`
+     3. `uv run python -B <skills-dir>/landing-and-seo/ui-ux-pro-max/scripts/search.py --help`
+     4. `node <skills-dir>/repo-audit-and-debt/scripts/ponytail-map.js <skills-dir>/writing-plans`
+     5. macOS/Linux: `DO_NOT_TRACK=1 <skills-dir>/impeccable/scripts/impeccable --version` | Windows (`pwsh`): `$env:DO_NOT_TRACK='1'; & "<skills-dir>/impeccable/scripts/impeccable.cmd" --version`
+     6. `node -c <skills-dir>/motion-and-ui-resilience/scripts/web-frames.mjs`
+     7. `node -c <skills-dir>/motion-and-ui-resilience/scripts/frame-diff.mjs`
+     8. `node -c <skills-dir>/impeccable/scripts/snapshot.mjs`
+   - Print a compact PASS/FAIL summary table (dependencies, backup paths, detected/installed agents, 21/21 validation, 8/8 smoke tests), then tell me clearly to **restart my agent(s)** so the new global brain rules and skills activate.
 ```
