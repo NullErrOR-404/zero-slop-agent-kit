@@ -1,0 +1,90 @@
+# Audit Report #23: `thedotmack/claude-mem` (`23-claude-mem`)
+
+## 1. Executive Summary
+- **Identity & Stack:** `thedotmack/claude-mem` **v17.3.1** (Apache-2.0) — TypeScript/Bun (`>=1.2.16` required for `bun:sqlite`) + Node (`^20.19 || >=22.12`) + React 19 web viewer + optional Python `uvx` (`chroma-mcp`) + 26 tree-sitter native grammars + `@anthropic-ai/claude-agent-sdk` / Gemini / OpenRouter / Codex / OpenAI-compatible background LLM observers.
+- **Scale (excl. `.git`, `node_modules`, lockfiles, `CHANGELOG.md`, `tests`, binaries):** **2,191 files / 522,163 lines (≈13.83M est. tokens)** — split across core runtime/worker/DB/CLI (`src/` excl. `ui/`: 831f, 210,526L; `src/servers/` MCP: 9f, 2,830L), React 19 web viewer (`src/ui/`: 439f, 88,402L), plugin manifests/hooks/30 skills/esbuild bundles (`plugin/`: 184f, 65,784L; includes 6.1MB `worker-service.cjs` & 2.4MB `viewer-bundle.js`), and docs/platform adapters (`docs/`, `integrations/`, `openclaw/`, `cowork/`, `claude-mem-cursor/`, `claude-mem-grok-bot/`, `docker/`, etc.: 737f, 157,451L).
+- **Core Mechanism:** Claude Code lifecycle hooks capture every tool call and prompt into a local Bun HTTP daemon (`127.0.0.1:37777`), run a background LLM observer (≈26K tok/turn) to compress observations into a single global SQLite+FTS5 DB (`~/.claude-mem/claude-mem.db`) + Chroma vector index, inject recent context at `SessionStart`, and expose a 3-layer MCP retrieval workflow (`search` → `timeline` → `get_observations`).
+- **Verdict:** **`Pattern-Steal Only`** — **Drop** the entire daemon, hooks, MCP server, and 30 bundled skills. Antigravity 2.0 cannot fire its 9 lifecycle hooks, its worker-mode MCP injects **≈8,404 always-on schema tokens** (22 visible tools), auto-redaction is **OFF by default** in a shared global DB, and its own `handoff/SKILL.md` admits automated observation logs still miss goals, failed attempts, and next steps.
+
+---
+
+## 2. Architecture, Antigravity 2.0 & Native Windows (`pwsh`) Portability
+
+### How Capture & Recall Actually Work
+- **Automatic capture is 100% hook-driven (`plugin/hooks/hooks.json`, 184L):** Depends on **9 Claude Code hook events** (`Setup`, `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `PreToolUse`, `Stop`, `SubagentStop`, `SessionEnd`). It ships adapters for Claude Code, Cursor, Codex, Grok, Qoder, OpenClaw, and Cowork — **zero Antigravity 2.0 support**.
+- **Without hooks in Antigravity 2.0:** Zero automatic capture, zero `PostToolUse` observation recording, and zero automatic `SessionStart` context injection. Running only the stdio MCP server (`plugin/.mcp.json`) leaves you with manual `save_memory` + search backed by a permanently running Bun daemon and an ≈8.4K-token schema tax.
+
+### Background Daemon & External LLM Billing Check
+- **Persistent HTTP Daemon:** `worker-service.cjs` runs indefinitely on `127.0.0.1:37777` (`CLAUDE_MEM_IDLE_EXIT_SEC: '0'` by default = **never exits on idle**).
+- **Background LLM Observer Calls (Real Cost / Quota Drain):** Every captured turn invokes an external LLM observer (`CLAUDE_MEM_OBSERVER_ENABLED: 'true'`, `CLAUDE_MEM_PROVIDER: 'claude'` headless default using `CLAUDE_MEM_MODEL: 'haiku'` via `@anthropic-ai/claude-agent-sdk` / `CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'subscription'`; interactive installer defaults to `'cmem'` hosted gateway; also supports `gemini` [`gemini-flash-latest`], `openrouter` [`cohere/north-mini-code:free`], `codex`, and `openai-compatible`). `SettingsDefaultsManager.ts:201-206` notes each observer turn burns **≈26K tokens** (reduced from ≈100K at the old 400K-char cap) with a 180s per-attempt timeout (`DEFAULT_LLM_TIMEOUT_MS = 180_000`).
+- **Secondary Python Subprocess:** Chroma vector sync (`ChromaSync.ts` 3,065L + `ChromaMcpManager.ts` 2,908L) is **enabled by default** unless `CLAUDE_MEM_CHROMA_ENABLED="false"`, spawning `uvx` Python `chroma-mcp` (known to pin CPU cores during backfill, `#6365`).
+
+### Token Economics (Measured from Source)
+- **Always-On MCP Tool Schemas (`src/servers/mcp-server.ts` L584–1321):** Declares **29 tools** (39,923 chars ≈ **≈9,981 est. tokens**). In default local worker mode, `mcp-tool-visibility.ts` hides 5 `observation_*` server-beta tools and 2 unjoined `team_*` tools, still exposing **22 tools** (or 20 with `CLAUDE_MEM_WORK_STATE_ENABLED=false`) = **33,617 chars ≈ ≈8,404 always-on tokens** before a single prompt is sent. (This alone is ≈23× our entire ≈360-token always-on global rule.)
+- **Session-Start & Recall Injection:** Default `CLAUDE_MEM_CONTEXT_OBSERVATIONS: '50'` injects up to 50 recent observation index rows on `SessionStart`. Progressive MCP recall costs ≈50–100 tok/result for `search`, ≈200–400 tok for `timeline`, and ≈500–1,000 tok/observation for `get_observations`.
+
+### Native Windows (`pwsh`, No Docker) Compatibility & Adaptation Effort
+- **Hard Dependencies:** Worker daemon **hard-requires Bun (`bun.exe`)** because `DatabaseManager.ts:2` directly imports `bun:sqlite` (`ProcessManager.ts:21`). Also requires `uvx`/Python (Chroma), `sharp` native binaries, and 26 tree-sitter native grammars (for bundled `smart_search`/`smart_outline` AST tools).
+- **Documented Windows Fragility in Source:**
+  1. `hooks.json:14` `Setup` hook executes `/bin/sh -c` (POSIX-only shell).
+  2. `worker-spawner.ts:31-102` carries dedicated Windows boot-crash mitigations (`WINDOWS_SPAWN_COOLDOWN_MS`, issues `#2996`, `#3557` dead-after-boot worker).
+  3. `ClaudeProvider.ts:174` explicitly patches `spawn EINVAL` when the Claude SDK spawns Windows `.cmd`/`.bat` shims.
+  4. `ProcessManager.ts:681-688` documents that its old Windows launcher (`powershell -EncodedCommand Start-Process`) triggered AV fileless-malware kills (`#3831`, `#5240`); it now uses `spawn(..., { detached: true, windowsHide: true })`, which still risks termination or orphaned daemons under strict Windows Job Objects.
+- **Adaptation Effort:** **High** (would require building custom Antigravity event bridges, stripping ≈18 non-memory MCP tools, disabling Chroma/cloud-sync/telemetry, and forcing opt-in redaction). **Not worth porting.**
+
+---
+
+## 3. Complete Component, Hook, MCP Tool & Skill Inventory
+
+| Name & File Path | Lines / Count | Runtime / Trigger | Exact Core Mechanism, Inputs & Outputs | Antigravity 2.0 Viability |
+|---|---|---|---|---|
+| **Lifecycle Hooks** (`plugin/hooks/hooks.json`) | 184L / 9 events | Claude Code CLI hooks | `Setup` (`/bin/sh -c` `smart-install.js`), `SessionStart` (`start`, `context`, `ensure-launcher.cjs`), `UserPromptSubmit` (`session-init`), `PreToolUse` (`file-context`), `PostToolUse` & `PostToolUseFailure` (`observation`), `Stop` (`summarize`), `SubagentStop`, `SessionEnd`. | **Broken** (Antigravity lacks Claude hooks + `/bin/sh`) |
+| **MCP Server — Memory Core** (`src/servers/mcp-server.ts`, `plugin/.mcp.json`) | 2,830L (`src/servers/`) / 8 tools | Stdio MCP → HTTP worker (`:37777`) | `search`, `timeline`, `get_observations`, `get_tool_uses` (raw 64KB tool I/O), `dumb_search` (raw substring), `save_memory`, `important_workflow`, `session_start_context`. ≈3.3K schema tok. | **Needs Port** (works manually only; requires Bun daemon) |
+| **MCP Server — Non-Memory & Bloat Tools** (`src/servers/mcp-server.ts`, `mcp-tool-visibility.ts`) | Included above / 21 tools | Stdio MCP (14 visible by default; 7 hidden) | Visible by default: `work_state_write`/`read`, `get_review_stack`, `import_review_cards`, `smart_search`/`smart_unfold`/`smart_outline` (tree-sitter AST), `build/list/prime/query/rebuild/reprime_corpus` (Knowledge Agents). Hidden unless server/team mode: 5 `observation_*`, 2 `team_*`. Adds **≈5.1K unneeded schema tok**. | **Broken / Bloat** (massive schema tax; duplicates IDE tools) |
+| **Recall MCP Server** (`src/server/mcp/recall-mcp-server.ts`) | 1f / 5 tools | Optional server runtime | `recall_search`, `recall_get`, `recall_save`, `recall_status`, `recall_timeline` — leaner 5-tool MCP facade for the hosted/server mode (`CLAUDE_MEM_RUNTIME=server`). | **Needs Port** (requires server runtime) |
+| **Worker Daemon & SQLite/FTS5 Store** (`src/services/worker-service.ts`, `DatabaseManager.ts`, `src/storage/`) | 135,515L (`services/`), 5,019L (`storage/`) | Detached Bun HTTP daemon (`bun:sqlite`) | Persists `sessions`, `observations`, `session_summaries`, `user_prompts`, `tool_uses` (64KB cap) in global `~/.claude-mem/claude-mem.db` (`src/shared/paths.ts:34,46`); FTS5 search, optional IDF-cosine dedup (off by default), backup manager. | **Needs Port** (Bun hard req; Windows spawn fragility) |
+| **LLM Observer Providers** (`src/services/worker/*Provider*.ts`, `src/services/agent-runner/`) | 8,949L (8 provider files) + 1,695L | Triggered async by worker queue | Compresses raw tool calls/transcripts into XML/JSON observations (`bugfix`, `feature`, `decision`, `discovery`, `change`) via Claude SDK (`haiku`), Gemini, OpenRouter, Codex, or OpenAI-compat (≈26K tok/turn). | **Needs Port** (untriggered w/o hooks; silent LLM cost) |
+| **Chroma Vector Sync** (`src/services/sync/ChromaSync.ts`, `ChromaMcpManager.ts`) | 5,973L (2 files) | Spawned Python `uvx chroma-mcp` | Semantic vector backfill & hybrid search; ON by default (`CLAUDE_MEM_CHROMA_ENABLED !== 'false'`), known CPU spike (`#6365`). | **Needs Port / Risk** (extra Python daemon on Win) |
+| **Privacy & Auto-Redaction** (`PrivacyCheckValidator.ts`, `docs/public/usage/auto-redaction.mdx`) | 51L + 151L | Pre-write filter in worker | Strips `<private>...</private>` & `<claude-mem-context>` tags; 42 vendor + 4 generic regex secret redactors (`<redacted type="..."/>`, fail-closed >2MB oversize rule) — **OFF by default** (`CLAUDE_MEM_REDACT_ENABLED`). | **Pattern-Steal** (good redaction taxonomy, bad default) |
+| **React 19 Web Viewer & Sync/Telemetry** (`src/ui/`, `SettingsDefaultsManager.ts`) | 88,402L (439f) | Local web UI (`:37777`) + `sync.cmem.ai` | Browser UI for timelines, work-view, deliverables, Telegram/Notion/Grok integrations, `cmem.ai` Pro cloud sync, `posthog-node` CLI telemetry. | **Drop** (massive unrelated surface area) |
+| **`mem-search` Skill** (`plugin/skills/mem-search/SKILL.md`) | 208L (≈1.9K tok) | Manual / skill trigger | Documents 3-layer retrieval (`search` → `timeline` → `get_observations`), `get_tool_uses`, `dumb_search` cross-project warning (L196), and curl fallback to `:37777`. | **Pattern-Steal** (3-layer lookup discipline) |
+| **`handoff` Skill** (`plugin/skills/handoff/SKILL.md`) | 121L (≈1.2K tok) | Manual `/handoff` | Writes `HANDOFF.md` with Goal, Completed, **What Has Been Tried (and Why It Failed)**, **Current Best Theory**, **Files in Play**, Exact Next Steps; explicitly admits auto-memory misses these (L19–22). | **Pattern-Steal** (best single file in repo!) |
+| **28 Other Bundled Skills** (`plugin/skills/*`, excl. `mem-search`/`handoff`) | 3,522L across 28 skills (91f total) | Claude Code plugin skills | Mix of claude-mem ops (`backup-setup`, `cloud-sync`, `how-it-works`, `mode-creator`, `smart-explore`, `knowledge-agent`, `timeline-report`, `weekly-digests`, `standup`, `request-progress`, `owner-goals`, `pathfinder`, `agent-cost-report`, `screenpipe`) + **bizarre unrelated personal/maintainer bloat**: `wowerpoint` (kawaii NotebookLM decks), `design-is` (Dieter Rams audit), `ccs-align` (464L hardcoded *"address them as Alex"*), `babysit`, `childhood`, `oh-my-issues`, `build`, `make-plan`, `do`, `what-the`, `release`, `version-bump`, `build-and-release`, `learn-codebase`. | **Drop** (bloat, maintainer-specific, or overlaps `01`–`22`) |
+
+---
+
+## 4. Head-to-Head Showdown vs. Lean Memory Baseline (`18` `memory-handoff` + `agent-memory-discipline`)
+
+| Dimension | `23-claude-mem` (v17.3.1) | Lean Baseline (`18` `memory-handoff` + `agent-memory-discipline` + `/learn`) | Winner |
+|---|---|---|---|
+| **Setup & Maintenance Friction (Win `pwsh` + Antigravity 2.0)** | **Severe:** Needs Bun (`bun:sqlite`), `uvx` Python (Chroma), detached daemon management, external observer LLM key/subscription, and custom hook shims that Antigravity 2.0 does not natively support. | **Zero:** Pure Markdown files (`HANDOFF.md` / `.memory/`) in each repo + Antigravity's built-in `/learn`. Zero daemons, zero native binaries, zero Windows Job Object breakage. | **Lean Baseline (Landslide)** |
+| **Token Overhead (Always-On + Per-Session)** | **≈8,404 always-on tokens** (22 worker-mode MCP tool schemas) + 50-row `SessionStart` injection + **≈26K background observer LLM tokens per turn**. | **0 always-on MCP tokens** (progressive-disclosure skill only) + **≈100–350 tokens** to read a single rewritten `HANDOFF.md` at session resume. | **Lean Baseline (≈25–80× leaner)** |
+| **Multi-Client ERP Isolation & Privacy** | **High Risk:** Single global `~/.claude-mem/claude-mem.db` mixes all clients; soft `project` filter (`dumb_search` leaks cross-project matches); raw `tool_uses` store 64KB unredacted I/O; **auto-redaction is OFF by default**; built-in cloud sync (`sync.cmem.ai`) & PostHog telemetry. | **Strict Isolation:** Per-repo `.gitignored` handoff & decision log physically scoped to one client folder; fail-closed `.gitignore` + secret-shape rejection (`03` `unified-memory` pattern); zero network calls. | **Lean Baseline (Landslide)** |
+| **Long-Term Recall Quality (Solo ERP Builder)** | Good for fuzzy archaeological search across hundreds of forgotten tool calls—*if* hooks run—but noisy and lossy on intent (`handoff/SKILL.md:19-22` explicitly admits automated observations miss goals, failed hypotheses, and next steps). | Deterministic, high-signal, human-auditable: rewritten `HANDOFF.md` for active state + append-only dated decision log (`agent-memory-discipline` end-dating superseded facts + `repo@sha` claims) + `git log` for full archaeology. | **Lean Baseline (with 4 pattern steals)** |
+
+### Standout Patterns Worth Stealing (Without Installing the Runtime)
+1. **3-Layer Progressive Retrieval Discipline (`mem-search/SKILL.md`):** Whenever a project accumulates a multi-file `memory/` or `docs/decisions/` folder, search/list index headers first (≈50 tok), inspect chronological neighbors second, and read full entries only for selected IDs—never dump the whole folder into context.
+2. **High-Signal Handoff Sections (`handoff/SKILL.md`):** Fold **`What Has Been Tried (and Why It Failed)`**, **`Current Best Theory`**, and **`Files in Play`** into `18` `memory-handoff`'s 5-section template (`Status`, `Open threads`, `Decisions`, `Next step`, `Updated`)—this directly prevents cross-session debugging loops on complex ERP bugs.
+3. **Fail-Closed Secret Hygiene (`auto-redaction.mdx` + `PrivacyCheckValidator.ts`):** Adopt the explicit rule to never write vendor keys, JWTs, DSNs (`postgres://...`), Bearer headers, or PEM blocks into memory files, replacing any accidentally captured secret with `<redacted type="..."/>`, and honoring `<private>...</private>` blocks.
+4. **Structured Observation Taxonomy (`bugfix`, `feature`, `decision`, `discovery`, `change`):** Lightweight tag prefixes for append-only project decision logs so `rg` lookups stay surgical.
+
+---
+
+## 5. Bloat, Security & Risk Warnings
+- **Antigravity 2.0 Hook Dead-End:** All 9 lifecycle hooks in `plugin/hooks/hooks.json` are dead weight in Antigravity 2.0, and `Setup` invokes `/bin/sh -c` (breaks on native Windows `pwsh`).
+- **Silent Background LLM Cost & Quota Burn:** Observer compression runs an LLM call (≈26K tok/turn, 180s timeout) on every session turn; misconfiguration can silently burn Anthropic subscription quota or API keys.
+- **Dangerous Privacy Defaults for Multi-Client ERPs:** Global `~/.claude-mem/claude-mem.db` + `CLAUDE_MEM_REDACT_ENABLED` **OFF by default** + 64KB raw `tool_uses` capture + `CLAUDE_MEM_MEDIA_CAPTURE_ENABLED: 'true'` (unbounded local image disk growth) is unacceptable when switching between Client A and Client B ERP codebases containing `.env`, SQL dumps, and PII.
+- **Extreme Feature Creep & Maintainer Bloat:** A "memory plugin" that ships 522K lines, 29 MCP tools (including tree-sitter AST and corpus agents), Telegram/Notion/Grok/Screenpipe bridges, PostHog telemetry, `cmem.ai` cloud sync, and personal skills (`wowerpoint`, `babysit`, `ccs-align` hardcoded for *"Alex"*) is the exact opposite of a lean engineering setup.
+- **Windows Process & Native Build Risk:** Requires Bun (`bun:sqlite`), Python `uvx` (Chroma), `sharp`, and 26 tree-sitter grammars, with a documented history of Windows spawn loops (`#2996`, `#3557`), `.cmd` `EINVAL` crashes, and AV false positives (`#3831`, `#5240`).
+
+---
+
+## 6. Preliminary Recommendation for My Stack
+
+- **Must-Keep Files / Components:** **None.** Do **not** install `claude-mem`, its Bun daemon, its MCP server, or any of its 30 bundled skills.
+- **Pattern-Steal Only (Fold into our unified Lean Memory Skill based on `18` `memory-handoff` + `agent-memory-discipline`):**
+  1. From `plugin/skills/handoff/SKILL.md`: Add **`Tried & Failed (Why)`**, **`Current Theory`**, and **`Files in Play`** fields to our single rewritten per-project `HANDOFF.md` template.
+  2. From `plugin/skills/mem-search/SKILL.md`: Add a 2-line **index-first progressive lookup** rule (`rg` titles/dates first → read only matching entries) for projects with multi-entry decision logs.
+  3. From `docs/public/usage/auto-redaction.mdx` & `PrivacyCheckValidator.ts`: Reinforce fail-closed secret-shape rejection (`postgres://`, `sk-`, `Bearer`, JWT, PEM → `<redacted type="..."/>`) and `<private>` exclusion alongside `03` `unified-memory`'s `.gitignore` guard.
+  4. Use 5 crisp tags (`decision`, `bugfix`, `discovery`, `feature`, `change`) for append-only dated entries.
+- **Drop / Ignore (100% of runtime & repo):** Drop `plugin/hooks/hooks.json`, `plugin/.mcp.json`, `src/servers/mcp-server.ts`, `worker-service.cjs`, `ChromaSync`/`ChromaMcpManager`, `src/ui/` React viewer, all 30 `plugin/skills/*`, and all platform adapters. Our zero-daemon, zero-MCP-schema-tax Markdown baseline (`18` `memory-handoff` + `agent-memory-discipline` + `/learn` + these 4 steals) decisively wins on token budget, native Windows reliability, and multi-client ERP privacy.

@@ -6,7 +6,10 @@
 >    - **Antigravity 2.0**: Enable **Turbo Mode** (auto-approve terminal commands)
 >    - **Claude Code**: Launch with `claude --dangerously-skip-permissions`
 >    - **OpenAI Codex CLI**: Launch with `codex --dangerously-bypass-approvals-and-sandbox`
-> 2. **Windows users**: Open your agent or terminal **as Administrator** (or temporarily lower UAC) so `winget` installs do not stall on a hidden UAC dialog.
+> 2. **Windows users**:
+   - Open your agent or terminal **as Administrator** (or temporarily lower UAC) so `winget` installs do not stall on a hidden UAC dialog.
+   - If PowerShell blocks `.ps1` shims (`npm`, `playwright-cli`), run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+   - If Windows Defender or third-party antivirus/EDR blocks agent-spawned PowerShell commands or downloads, **allow/whitelist the agent & install folders** (or temporarily pause real-time scanning only during installation and re-enable right after — never delete your antivirus).
 
 You can either **paste just the GitHub URL** (`https://github.com/NullErrOR-404/zero-slop-agent-kit`) with *"Install and set up my machine using this repo's README"*, OR paste the self-contained prompt below directly into **Antigravity 2.0**, **Claude Code**, or **Codex CLI**:
 
@@ -18,7 +21,10 @@ Install, configure, and verify the Zero-Slop Agent Kit (https://github.com/NullE
 1. **Pre-Flight Autonomy, Elevation & Source Check**:
    - If this repo is not already open locally as the current workspace, clone `https://github.com/NullErrOR-404/zero-slop-agent-kit.git` into a clean local folder (e.g., `./zero-slop-agent-kit/`) and work from there.
    - Confirm whether this session can execute shell commands autonomously without stalling (remind me to enable Antigravity Turbo Mode, `claude --dangerously-skip-permissions`, or `codex --dangerously-bypass-approvals-and-sandbox` if commands require manual approval).
-   - On Windows, check whether the shell is elevated (Administrator); if any `winget` install is needed and the shell is not elevated, warn me that Windows UAC may prompt or ask me to re-run from an elevated terminal / temporarily lower UAC.
+   - On Windows, check:
+     - **Elevation**: whether the shell is Administrator (if `winget` installs are needed and not elevated, warn about UAC).
+     - **PowerShell ExecutionPolicy**: run `Get-ExecutionPolicy`; if `Restricted` or `AllSigned`, prompt/run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` so `.ps1` shims (`npm`, `playwright-cli`) work cleanly.
+     - **Antivirus / EDR blocks**: if any PowerShell command or `winget`/`uv`/`node` download is blocked or quarantined by Windows Defender or third-party antivirus, stop and ask me to **allow/whitelist the agent and install paths** (or temporarily pause real-time protection during setup and re-enable it immediately afterward, or run the printed install commands manually in my own terminal — never tell me to delete my antivirus).
 
 2. **Autonomous Machine Readiness — Ask Prior About CLIs & MCP Servers**:
    - First audit which developer CLIs and MCP servers are already installed and authenticated on this machine (e.g., `git`, `gh auth status`, `rg`, `jq`, `wrangler`/`cf`, `vercel`, `netlify`, `neonctl`, `supabase`, plus active MCP servers/plugins in my agent settings).

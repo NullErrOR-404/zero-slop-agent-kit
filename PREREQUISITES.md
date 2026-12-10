@@ -6,6 +6,14 @@ This starter kit relies on four lightweight local tools: **`uv`**, **`node` (wit
 
 ### Windows (`pwsh` + `winget` / `npm`)
 
+If PowerShell blocks `.ps1` shims (`npm.ps1`, `playwright-cli.ps1`) with an execution-policy error, allow local/signed scripts for your user first:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+> **Windows UAC & Antivirus Note:** Run your terminal as Administrator so `winget` installs do not hang on a UAC prompt. If Windows Defender or a third-party antivirus/EDR blocks automated PowerShell execution or newly installed binaries (`uv`, `node`, `winget`), add an exclusion/allowlist for your agent and install folders — or pause real-time scanning only during setup and re-enable it immediately after (never uninstall your antivirus).
+
 ```powershell
 # 1. uv (Python runtime & script runner)
 winget install --id astral-sh.uv -e --accept-source-agreements --accept-package-agreements

@@ -82,7 +82,7 @@ Make the handoff overlap slightly. Starting the second move just before the firs
 Each supporting animation hooks onto a specific moment of the lead: its start, its impact, or its settle. It doesn't get a delay that happens to look about right.
 
 - **Sync to the cause, not to the trigger that came before it.** In a hover-then-click interaction, the background pulses *on the click*, together with the press, not on hover. Each secondary effect lands on the event it belongs to.
-- **Land the accents with the lead.** Motion lines or sparkles around an icon should complete as the main shape finishes its move: a short, punchy burst in the last ~20% of the timeline (`times: [0.7, 0.9]`), with the most important line starting first and the others ~40ms behind.
+- **Land the accents with the lead.** Motion lines or sparkles around an icon should complete as the main shape finishes its move: a short, punchy burst in the last ≈20% of the timeline (`times: [0.7, 0.9]`), with the most important line starting first and the others ≈40ms behind.
 - **A repeat action skips the buildup.** Once the hover state is in place, a click plays immediately, with no delay on the background and the morph starting earlier in its timeline. Keep the internal proportions the same and move the whole thing earlier.
 
 ## Step 4 — Adapt Timing to What Changed
@@ -110,7 +110,7 @@ A sequence has more states than a single animation. Test each of these:
 
 ## Attention Loops
 
-An idle animation that invites interaction (a hand that occasionally taps, an icon that wiggles) waits a few seconds before the first run (~2.5s) and repeats rarely (`repeatDelay` ~6s). It stops while the user is interacting, and resumes only after the interaction's reset has finished.
+An idle animation that invites interaction (a hand that occasionally taps, an icon that wiggles) waits a few seconds before the first run (≈2.5s) and repeats rarely (`repeatDelay` ≈6s). It stops while the user is interacting, and resumes only after the interaction's reset has finished.
 
 ## Reduced Motion
 

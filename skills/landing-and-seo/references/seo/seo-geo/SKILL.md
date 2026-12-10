@@ -57,11 +57,11 @@ with their source and date, or leave them out.
 
 | Signal | Correlation with AI Citations |
 |--------|------------------------------|
-| YouTube mentions | ~0.737 (strongest) |
+| YouTube mentions | ≈0.737 (strongest) |
 | Reddit mentions | High |
 | Wikipedia presence | High |
 | LinkedIn presence | Moderate |
-| Domain Rating (backlinks) | ~0.266 (weak) |
+| Domain Rating (backlinks) | ≈0.266 (weak) |
 
 **Only 11% of domains** are cited by both ChatGPT and Google AI Overviews for the same query, so platform-specific optimization is essential.
 
@@ -76,7 +76,7 @@ The category weights below (25/20/15/20/20) are this skill's own heuristic for p
 **Self-contained answer blocks** are easy for AI systems to quote. Third-party
 studies suggest roughly 130-170 words; this is a readability heuristic, not a
 Google requirement (Google's AI optimization guide says you do not need to chunk
-content for AI). And **~44% of AI
+content for AI). And **≈44% of AI
 citations come from the first 30% of a page** (SE Ranking study), front-load
 your most citable, self-contained answer rather than burying it below the fold.
 
